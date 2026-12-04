@@ -7,12 +7,17 @@ import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Executors;
 
 public final class DashboardServer implements AutoCloseable {
     private static final int MAX_REQUEST_BYTES = 4096;
+    private static final int DEFAULT_RUN_LIMIT = 20;
+    private static final String INVALID_RUN_LIMIT_ERROR =
+            "limit must be a whole number from 1 to 100.";
     private static final Map<String, String> STATIC_FILES = Map.of(
             "/", "/static/index.html",
             "/index.html", "/static/index.html",
@@ -69,7 +74,7 @@ public final class DashboardServer implements AutoCloseable {
             }
 
             if (path.equals("/api/runs")) {
-                handleStartRun(exchange);
+                handleRunCollection(exchange);
                 return;
             }
 
@@ -89,6 +94,31 @@ public final class DashboardServer implements AutoCloseable {
         } finally {
             exchange.close();
         }
+    }
+
+    private void handleRunCollection(HttpExchange exchange) throws IOException {
+        if (methodIs(exchange, "POST")) {
+            handleStartRun(exchange);
+            return;
+        }
+        if (!methodIs(exchange, "GET")) {
+            sendMethodNotAllowed(exchange, "GET, POST");
+            return;
+        }
+
+        int limit;
+        try {
+            limit = parseRunLimit(exchange.getRequestURI().getRawQuery());
+        } catch (IllegalArgumentException error) {
+            sendJson(exchange, 400, jsonError(INVALID_RUN_LIMIT_ERROR));
+            return;
+        }
+
+        List<String> serializedRuns = new ArrayList<>();
+        for (ExecutionService.RunResult result : executionService.recentRuns(limit)) {
+            serializedRuns.add(jsonRun(result));
+        }
+        sendJson(exchange, 200, "{\"runs\":[" + String.join(",", serializedRuns) + "]}");
     }
 
     private void handleStartRun(HttpExchange exchange) throws IOException {
@@ -159,6 +189,55 @@ public final class DashboardServer implements AutoCloseable {
             values.put(key, value);
         }
         return values;
+    }
+
+    private static int parseRunLimit(String rawQuery) {
+        if (rawQuery == null || rawQuery.isEmpty()) {
+            return DEFAULT_RUN_LIMIT;
+        }
+
+        boolean foundLimit = false;
+        int limit = DEFAULT_RUN_LIMIT;
+        for (String parameter : rawQuery.split("&", -1)) {
+            String[] pair = parameter.split("=", 2);
+            String key = decodeQueryComponent(pair[0]);
+            String value = pair.length == 2 ? decodeQueryComponent(pair[1]) : "";
+            if (!"limit".equals(key)) {
+                continue;
+            }
+            if (foundLimit || value.isEmpty()) {
+                throw invalidRunLimit();
+            }
+            foundLimit = true;
+            if (!value.matches("[0-9]+")) {
+                throw invalidRunLimit();
+            }
+            try {
+                limit = Integer.parseInt(value);
+            } catch (NumberFormatException error) {
+                throw invalidRunLimit();
+            }
+            if (limit < 1 || limit > 100) {
+                throw invalidRunLimit();
+            }
+        }
+        return limit;
+    }
+
+    private static String decodeQueryComponent(String value) {
+        try {
+            String decoded = URLDecoder.decode(value, StandardCharsets.UTF_8);
+            if (decoded.indexOf('\uFFFD') >= 0) {
+                throw invalidRunLimit();
+            }
+            return decoded;
+        } catch (IllegalArgumentException error) {
+            throw invalidRunLimit();
+        }
+    }
+
+    private static IllegalArgumentException invalidRunLimit() {
+        return new IllegalArgumentException(INVALID_RUN_LIMIT_ERROR);
     }
 
     private static boolean methodIs(HttpExchange exchange, String expected) {
