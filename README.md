@@ -43,6 +43,32 @@ mvn test
 
 The tests cover execution state transitions, server endpoints, validation errors, missing runs, and static page delivery. GitHub Actions runs `mvn verify` for pushes to `main` and pull requests.
 
+## Runs API
+
+`GET /api/runs` returns recent runs newest first. Each run has the same fields as `GET /api/runs/{id}`. The default response contains at most 20 runs; the optional `limit` query parameter accepts a whole number from 1 to 100:
+
+```text
+GET /api/runs?limit=2
+```
+
+An invalid, repeated, or malformed `limit` value that reaches the handler returns HTTP 400 with `{"error":"limit must be a whole number from 1 to 100."}`. Raw invalid URL escapes rejected by the JDK HTTP server before handler dispatch retain its own 400 response. An empty collection returns HTTP 200 with `{"runs":[]}`. Example response:
+
+```json
+{
+  "runs": [
+    {
+      "id": "7cebc491-63ca-42aa-859b-2a7f11c9c543",
+      "caseId": "TC-9",
+      "title": "Saved case",
+      "status": "Passed",
+      "durationMs": 1401,
+      "timestamp": "2026-12-01T09:13:52.038Z",
+      "failureDetails": ""
+    }
+  ]
+}
+```
+
 ## Project guide
 
 - [requirements.md](requirements.md) — user story and acceptance criteria

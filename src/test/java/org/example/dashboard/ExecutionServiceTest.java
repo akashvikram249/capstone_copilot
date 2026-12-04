@@ -3,6 +3,9 @@ package org.example.dashboard;
 import org.junit.jupiter.api.Test;
 
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -59,6 +62,36 @@ class ExecutionServiceTest {
     void unknownRunReturnsNull() {
         try (ExecutionService service = new ExecutionService(Duration.ZERO)) {
             assertNull(service.find("missing"));
+        }
+    }
+
+    @Test
+    void recentRunsAreNewestFirstAndRespectDefaultAndCustomLimits() {
+        try (ExecutionService service = new ExecutionService(Duration.ZERO)) {
+            List<String> startedIds = new ArrayList<>();
+            for (int index = 0; index < 25; index++) {
+                startedIds.add(service.start("TC-" + index, "Run " + index, "pass").id());
+            }
+
+            List<ExecutionService.RunResult> defaultResults = service.recentRuns();
+            List<ExecutionService.RunResult> customResults = service.recentRuns(3);
+            List<String> expectedDefaultIds = new ArrayList<>(startedIds.subList(5, 25));
+            List<String> expectedCustomIds = new ArrayList<>(startedIds.subList(22, 25));
+            Collections.reverse(expectedDefaultIds);
+            Collections.reverse(expectedCustomIds);
+
+            assertEquals(20, defaultResults.size());
+            assertEquals(expectedDefaultIds, defaultResults.stream().map(ExecutionService.RunResult::id).toList());
+            assertEquals(expectedCustomIds, customResults.stream().map(ExecutionService.RunResult::id).toList());
+            assertEquals("TC-24", customResults.get(0).caseId());
+        }
+    }
+
+    @Test
+    void recentRunsIsEmptyWhenNoRunsExist() {
+        try (ExecutionService service = new ExecutionService(Duration.ZERO)) {
+            assertTrue(service.recentRuns().isEmpty());
+            assertTrue(service.recentRuns(1).isEmpty());
         }
     }
 }
